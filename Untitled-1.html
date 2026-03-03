@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Advanced Solar System</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: black; }
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 10;
+            color: white;
+        }
+        button {
+            padding: 8px 12px;
+            margin-right: 5px;
+            font-size: 14px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <button onclick="changeSpeed(-0.2)">− Speed</button>
+    <button onclick="changeSpeed(0.2)">+ Speed</button>
+    <span id="speedDisplay">Speed: 1x</span>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128/examples/js/controls/OrbitControls.js"></script>
+
+<script>
+const scene = new THREE.Scene();
+const textureLoader = new THREE.TextureLoader();
+textureLoader.crossOrigin = "";
+
+// Solar System Scope Textures (High resolution)
+const textures = {
+    sun: textureLoader.load("textures/2k_sun.jpg"),
+    mercury: textureLoader.load("textures/2k_mercury.jpg"),
+    venus: textureLoader.load("textures/2k_venus_surface.jpg"),
+    earth: textureLoader.load("textures/2k_earth_daymap.jpg"),
+    moon: textureLoader.load("textures/2k_moon.jpg"),
+    mars: textureLoader.load("textures/2k_mars.jpg"),
+    jupiter: textureLoader.load("textures/2k_jupiter.jpg"),
+    saturn: textureLoader.load("textures/2k_saturn.jpg"),
+    saturnRing: textureLoader.load("textures/2k_saturn_ring.png"),
+    uranus: textureLoader.load("textures/2k_uranus.jpg"),
+    neptune: textureLoader.load("textures/2k_neptune.jpg"),
+    stars: textureLoader.load("textures/2k_stars.jpg")
+};
+
+
+
+scene.background = textures.stars;
+
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 20000);
+camera.position.set(3000,1000,3000);
+
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+const light = new THREE.PointLight(0xffffff, 5, 100000);
+light.position.set(0,0,0);
+scene.add(light);
+scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+
+const sun = new THREE.Mesh(
+    new THREE.SphereGeometry(200,64,64),
+    new THREE.MeshBasicMaterial({ map:textures.sun })
+);
+scene.add(sun);
+
+const glow = new THREE.Mesh(
+    new THREE.SphereGeometry(230,64,64),
+    new THREE.MeshBasicMaterial({ color:0xffaa00, transparent:true, opacity:0.25 })
+);
+sun.add(glow);
+
+const planets = [];
+let timeScale = 1;
+let targetPlanet = null;
+
+function changeSpeed(a){
+    timeScale = Math.max(0, timeScale + a);
+    document.getElementById("speedDisplay").innerText = "Speed: " + timeScale.toFixed(1) + "x";
+}
+
+function createOrbit(a,b,tilt){
+    const curve = new THREE.EllipseCurve(0,0,a,b,0,2*Math.PI);
+    const pts = curve.getPoints(400);
+    const geo = new THREE.BufferGeometry().setFromPoints(pts.map(p=>new THREE.Vector3(p.x,0,p.y)));
+    const mat = new THREE.LineBasicMaterial({ color:0x4444ff });
+    const orbit = new THREE.LineLoop(geo, mat);
+    orbit.rotation.x = tilt;
+    scene.add(orbit);
+}
+
+function createPlanet(name,size,texture,a,b,speed,tilt,axisTilt,isSaturn=false,isEarth=false,isJupiter=false){
+    const pivot = new THREE.Object3D();
+    pivot.rotation.x = tilt;
+    scene.add(pivot);
+
+    const planet = new THREE.Mesh(
+        new THREE.SphereGeometry(size,64,64),
+        new THREE.MeshStandardMaterial({ map:texture })
+    );
+    planet.rotation.z = axisTilt;
+    pivot.add(planet);
+
+    createOrbit(a,b,tilt);
+
+    const data = { name, pivot, planet, a, b, speed, angle: Math.random()*Math.PI, moons: [] };
+
+    if(isEarth){
+        const atmosphere = new THREE.Mesh(
+            new THREE.SphereGeometry(size*1.1,64,64),
+            new THREE.MeshBasicMaterial({ color:0x3399ff, transparent:true, opacity:0.2 })
+        );
+        planet.add(atmosphere);
+
+        const moon = new THREE.Mesh(
+            new THREE.SphereGeometry(size/4,32,32),
+            new THREE.MeshStandardMaterial({ map:textures.moon })
+        );
+        scene.add(moon);
+        data.moons.push({ mesh: moon, distance: size*5, angle: 0, speed: speed*5 });
+    }
+
+    if(isSaturn){
+            // Створимо кільце "кодом" без текстури
+    const ringGeo = new THREE.RingGeometry(size*1.8, size*3.2, 256);
+
+    // Створимо градієнтну текстуру через Canvas
+    const ringCanvas = document.createElement('canvas');
+    ringCanvas.width = 512;
+    ringCanvas.height = 512;
+    const ctx = ringCanvas.getContext('2d');
+
+    // Радіальний градієнт: прозорий всередині, білий до краю
+    const gradient = ctx.createRadialGradient(256, 256, 0, 256, 256, 256);
+    gradient.addColorStop(0, 'rgba(255,255,255,0)');  // центр прозорий
+    gradient.addColorStop(0.5, 'rgba(200,200,200,0.3)'); 
+    gradient.addColorStop(1, 'rgba(200,200,200,0.7)'); // зовнішній край
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0,0,512,512);
+
+    const ringTexture = new THREE.CanvasTexture(ringCanvas);
+
+    const ringMat = new THREE.MeshStandardMaterial({
+        map: ringTexture,
+        side: THREE.DoubleSide,
+        transparent: true
+    });
+
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = Math.PI / 2;
+    planet.add(ring);
+    }
+
+    if(isJupiter){
+        const moonData = [
+            {size: size/6, dist: size*3, speedMult:2},
+            {size: size/5.5, dist: size*4, speedMult:1.8},
+            {size: size/5, dist: size*5, speedMult:1.6},
+            {size: size/5.2, dist: size*6, speedMult:1.4}
+        ];
+        moonData.forEach(m=>{
+            const moon = new THREE.Mesh(
+                new THREE.SphereGeometry(m.size,32,32),
+                new THREE.MeshStandardMaterial({ map:textures.moon })
+            );
+            scene.add(moon);
+            data.moons.push({ mesh: moon, distance: m.dist, angle: Math.random()*Math.PI, speed: speed*m.speedMult });
+        });
+    }
+
+    planets.push(data);
+}
+
+// Створення планет
+createPlanet("Mercury",15,textures.mercury,600,550,0.004,0.02,0.01);
+createPlanet("Venus",22,textures.venus,900,800,0.0038,0.01,0.03);
+createPlanet("Earth",25,textures.earth,1300,1150,0.0035,0.02,0.41,false,true);
+createPlanet("Mars",20,textures.mars,1700,1500,0.003,0.03,0.1);
+createPlanet("Jupiter",70,textures.jupiter,2500,2200,0.002,0.02,0.05,false,false,true);
+createPlanet("Saturn",60,textures.saturn,3400,3000,0.0016,0.02,0.4,true);
+createPlanet("Uranus",45,textures.uranus,4300,3800,0.0012,0.03,1.2);
+createPlanet("Neptune",45,textures.neptune,5200,4600,0.001,0.02,0.5);
+
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+window.addEventListener("click",(e)=>{
+    mouse.x = (e.clientX/window.innerWidth)*2 - 1;
+    mouse.y = -(e.clientY/window.innerHeight)*2 + 1;
+    raycaster.setFromCamera(mouse,camera);
+    const hits = raycaster.intersectObjects(planets.map(p=>p.planet));
+    if(hits.length>0) targetPlanet = hits[0].object;
+});
+
+function animate(){
+    requestAnimationFrame(animate);
+    sun.rotation.y += 0.001;
+
+    planets.forEach(p=>{
+        p.angle += p.speed*timeScale;
+        const x = p.a * Math.cos(p.angle);
+        const z = p.b * Math.sin(p.angle);
+        p.planet.position.set(x,0,z);
+        p.planet.rotation.y += 0.01;
+
+        p.moons.forEach(m=>{
+            m.angle += m.speed*timeScale;
+            m.mesh.position.set(p.planet.position.x + m.distance * Math.cos(m.angle),
+                                0,
+                                p.planet.position.z + m.distance * Math.sin(m.angle));
+        });
+    });
+
+    if(targetPlanet){
+        const desired = targetPlanet.position.clone().add(new THREE.Vector3(300,150,300));
+        camera.position.lerp(desired,0.05);
+        controls.target.lerp(targetPlanet.position,0.05);
+    }
+
+    controls.update();
+    renderer.render(scene,camera);
+}
+animate();
+
+window.addEventListener("resize",()=>{
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth,window.innerHeight);
+});
+</script>
+</body>
+</html>
